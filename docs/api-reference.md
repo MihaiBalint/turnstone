@@ -1539,7 +1539,9 @@ An explicit `required_node_id` applies to the new destination and can differ
 from the source requirement. Omission (including `null`) inherits it. A
 same-ID reopen never changes the requirement. The receiving node returns
 `409` with `code: "wrong_execution_node"` and `required_node_id` before
-constructing executable state if it is not the required node. Node IDs accept
+constructing executable state if it is not the required node. If the node's
+`TURNSTONE_PROJECT_ID` does not match the workstream project, the node returns
+`409` with `code: "wrong_project_node"`. Node IDs accept
 1–256 letters, digits, dots, underscores, and hyphens; empty requirements are
 invalid. Requirements survive restart, soft close, idle timeout, and eviction.
 

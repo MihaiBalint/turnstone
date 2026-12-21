@@ -427,6 +427,11 @@ def _console_client(
 
     _load_static()
     app = create_app(collector=collector, jwt_secret=_CONSOLE_JWT_SECRET)
+    storage = MagicMock()
+    storage.get_all_node_metadata.return_value = {}
+    storage.get_node_metadata.return_value = []
+    storage.get_workstream.return_value = None
+    app.state.auth_storage = storage
 
     async def _mock_post(*_args: Any, **_kwargs: Any) -> httpx2.Response:
         if raise_exc is not None:

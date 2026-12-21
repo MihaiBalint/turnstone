@@ -30,6 +30,9 @@ class FakeStorage:
     def list_workstream_overrides(self) -> list[dict[str, str]]:
         return list(self.overrides)
 
+    def get_all_node_metadata(self) -> dict[str, list[dict[str, str]]]:
+        return dict(getattr(self, "metadata", {}))
+
 
 NODE_A = {"service_id": "node-a", "url": "http://a:8080", "metadata": "{}"}
 NODE_B = {"service_id": "node-b", "url": "http://b:8080", "metadata": "{}"}
@@ -513,3 +516,39 @@ class TestOwnerLeaseRouting:
         # An unreadable row gets the placement of an unknown id: plain HRW.
         assert router.route(ws_id, can_read=lambda row: False).node_id == "node-a"
         assert router.route(ws_id, can_read=lambda row: True).node_id == "node-b"
+
+
+class TestProjectAssignedPlacement:
+    def test_rendezvous_stays_on_matching_project_nodes(self) -> None:
+        import json
+
+        router, storage = _make_router()
+        storage.services = [NODE_A, NODE_B, NODE_C]
+        storage.metadata = {
+            "node-a": [{"key": "project_id", "value": json.dumps("proj-a")}],
+            "node-b": [{"key": "project_id", "value": json.dumps("proj-b")}],
+        }
+        router.refresh_cache()
+
+        for _ in range(20):
+            assert router.rendezvous_node(_random_ws_id(), project_id="proj-a").node_id in {
+                "node-a",
+                "node-c",
+            }
+            assert router.rendezvous_node(_random_ws_id(), project_id="proj-b").node_id in {
+                "node-b",
+                "node-c",
+            }
+            assert router.rendezvous_node(_random_ws_id()).node_id == "node-c"
+
+    def test_rendezvous_fails_when_no_node_accepts_project(self) -> None:
+        import json
+
+        router, storage = _make_router()
+        storage.services = [NODE_A]
+        storage.metadata = {
+            "node-a": [{"key": "project_id", "value": json.dumps("proj-a")}],
+        }
+        router.refresh_cache()
+        with pytest.raises(NoAvailableNodeError):
+            router.rendezvous_node(_random_ws_id(), project_id="proj-b")

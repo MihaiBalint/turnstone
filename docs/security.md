@@ -127,7 +127,11 @@ browser controls. It is included in the built-in admin and operator roles and ca
 revoked through role overrides or granted to custom roles. It controls direct file
 browsing; tool access to the filesystem remains governed by tool policies. Project
 tenancy gates the selected conversation, but does not make the shared disk private to that
-project. Requests are confined to one selected root, do not follow symlinks, reject special
+project unless each project is given its own node(s) and volumes. Assign a node
+with `TURNSTONE_PROJECT_ID`; the node then refuses workstreams for any other
+project, and unassigned nodes refuse filed workstreams. Pair that with private
+projects and `server.require_project`. See
+[Project node isolation](docker.md#project-node-isolation). Requests are confined to one selected root, do not follow symlinks, reject special
 files, and do not reopen or reroute an inactive session. HTML uses the existing sandboxed
 preview policy; downloads carry attachment disposition and preserve original bytes.
 

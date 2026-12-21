@@ -45,6 +45,8 @@ def mocks():
     storage = MagicMock()
     # Default: no existing lock
     _wire_lock_storage(storage, initial=None)
+    storage.get_all_node_metadata.return_value = {}
+    storage.get_node_metadata.return_value = []
     return collector, storage
 
 

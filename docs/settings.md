@@ -440,7 +440,7 @@ initialization:
 | `session` | instructions, retention_days, compact_max_tokens, auto_compact_pct |
 | `tools` | timeout, approval_timeout_seconds, truncation, agent_max_turns, skip_permissions, search, search_threshold, search_max_results |
 | `audio` | stt_model_alias, stt_prompt, tts_model_alias, tts_voice |
-| `server` | workstream_idle_timeout, max_workstreams |
+| `server` | workstream_idle_timeout, max_workstreams, require_project |
 | `cluster` | node_fan_out_limit, mcp_max_servers |
 | `mcp` | config_path, registry_url, oauth_allow_private_network |
 | `ratelimit` | enabled, requests_per_second, burst, trusted_proxies |

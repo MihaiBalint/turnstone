@@ -608,8 +608,8 @@ Delegate general-purpose tasks to autonomous sub-agents.
 | `skill`           | string | no       | Skill name to apply to the new workstream. |
 | `name`            | string | no       | Display name for the new workstream. Auto-generated when empty. |
 | `model`           | string | no       | Model alias for the new workstream. Normally omitted by a coordinator unless explicitly requested by the user. |
-| `target_node`     | string | no       | A node_id. Execution stays bound to this identity after close, timeout, or restart. An unavailable node fails without fallback. Omit for flexible placement; select a node when its local files, devices, or environment are required. |
-| `project`         | string | no       | The project_id to attach the child to, overriding the project it would otherwise inherit from this coordinator. Omit to inherit the coordinator's project (the common case). The child only gains project access if its owning user can access the project. |
+| `target_node`     | string | no       | A node_id. Execution stays bound to this identity after close, timeout, or restart. An unavailable node fails without fallback. Omit for flexible placement; select a node when its local files, devices, or environment are required. The node must accept the child's project: an assigned node only runs that project's workstreams. |
+| `project`         | string | no       | The project_id to attach the child to, overriding the project it would otherwise inherit from this coordinator. Omit to inherit the coordinator's project (the common case). The child only gains project access if its owning user can access the project. Placement uses this project to choose among nodes assigned with `TURNSTONE_PROJECT_ID`. |
 | `persona`         | string | no       | Persona name for the child (children are always interactive-kind, so the persona must apply to interactive workstreams). The persona is resolved and snapshotted at spawn time. Omit for the interactive default persona — the child never inherits this coordinator's persona. |
 
 - **What it does**: Create a new child workstream, optionally dispatching an

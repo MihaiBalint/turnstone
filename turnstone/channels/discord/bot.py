@@ -214,6 +214,7 @@ class TurnstoneBot:
             auto_approve=config.auto_approve,
             auto_approve_tools=list(config.auto_approve_tools),
             skill=config.skill,
+            project_id=config.project_id,
             api_token=api_token,
             console_url=console_url,
             console_token_factory=console_token_factory,

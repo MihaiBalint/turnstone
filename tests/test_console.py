@@ -1252,6 +1252,10 @@ class TestConsoleHTTPEndpoints:
             collector=mock_collector,
             jwt_secret=_TEST_JWT_SECRET,
         )
+        storage = MagicMock()
+        storage.get_all_node_metadata.return_value = {}
+        storage.get_node_metadata.return_value = []
+        app.state.auth_storage = storage
         client = TestClient(app, raise_server_exceptions=False, headers=_TEST_AUTH_HEADERS)
         yield client
         client.close()
@@ -1337,6 +1341,7 @@ class TestConsoleHTTPEndpoints:
 
         storage = MagicMock()
         storage.get_node_metadata.side_effect = _get_node_metadata
+        storage.get_all_node_metadata.return_value = {}
         client.app.state.auth_storage = storage
         status, data = self._get(client, "/v1/api/cluster/node/node-a")
         assert status == 200
@@ -1571,6 +1576,11 @@ class TestConsoleWorkstreamCreation:
             collector=mock_collector,
             jwt_secret=_TEST_JWT_SECRET,
         )
+        storage = MagicMock()
+        storage.get_all_node_metadata.return_value = {}
+        storage.get_node_metadata.return_value = []
+        storage.get_workstream.return_value = None
+        app.state.auth_storage = storage
 
         # Set up a mock proxy_client (lifespan doesn't run in TestClient)
         async def _mock_post(*args, **kwargs):
@@ -1798,6 +1808,8 @@ class TestConsoleWorkstreamCreation:
         storage = MagicMock()
         storage.resolve_workstream.return_value = "old-ws-id-123"
         storage.get_workstream.return_value = {"ws_id": "old-ws-id-123", "state": "idle"}
+        storage.get_all_node_metadata.return_value = {}
+        storage.get_node_metadata.return_value = []
         client.app.state.auth_storage = storage
         resp = client.post(
             "/v1/api/cluster/workstreams/new",
@@ -1813,6 +1825,8 @@ class TestConsoleWorkstreamCreation:
         storage = MagicMock()
         storage.resolve_workstream.return_value = "old-ws-id-789"
         storage.get_workstream.return_value = {"ws_id": "old-ws-id-789", "state": "idle"}
+        storage.get_all_node_metadata.return_value = {}
+        storage.get_node_metadata.return_value = []
         client.app.state.auth_storage = storage
         resp = client.post(
             "/v1/api/cluster/workstreams/new",
@@ -2918,6 +2932,17 @@ class TestPickBestNode:
             ]
         )
         assert _pick_best_node(collector) == ""
+
+    def test_respects_allowed_ids(self):
+        from turnstone.console.server import _pick_best_node
+
+        collector = self._mock_collector(
+            [
+                {"node_id": "busy", "reachable": True, "max_ws": 10, "ws_total": 1},
+                {"node_id": "free", "reachable": True, "max_ws": 10, "ws_total": 0},
+            ]
+        )
+        assert _pick_best_node(collector, {"busy"}) == "busy"
 
 
 # ---------------------------------------------------------------------------

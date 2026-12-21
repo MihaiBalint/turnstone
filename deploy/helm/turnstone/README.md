@@ -37,7 +37,9 @@ The notes printed after install say how to reach the server and the console.
   definitions that leave theirs empty.
 - `oidc.*`: single sign-on through an OpenID Connect provider; see below.
 - `server.replicas`: each replica is a node, and a session lives on one of
-  them.
+  them. Project isolation needs a separate server Deployment (or replica
+  set) per project, each with `TURNSTONE_PROJECT_ID` and its own workspace
+  volume; the default chart shares one replica pool.
 - `server.sidecars`: MCP servers in the server pod; see below.
 - `config.file` (or `config.existingSecret`) and `config.secretMounts`: a
   configuration file and Secret mounts; see below.

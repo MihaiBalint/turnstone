@@ -2037,6 +2037,9 @@ overrides or rendezvous; manager create/open and core resume enforce it at the
 executor. The requirement survives residency changes and close. Ordinary
 operations cannot alter it in place; an explicitly targeted fork creates a new
 identity with its own requirement. Legacy rows remain unbound.
+When a node publishes `project_id` metadata from `TURNSTONE_PROJECT_ID`,
+placement and admission also require the workstream's project to match that
+assignment. Unassigned nodes keep the previous placement behavior.
 
 Affinity does not establish exclusive live ownership; the
 [owner lease](#workstream-owner-lease) does. A future same-ID live migration

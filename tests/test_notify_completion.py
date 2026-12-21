@@ -420,6 +420,8 @@ class TestSchedulerDispatch:
         storage.get_system_setting.side_effect = _get
         storage.upsert_system_setting.side_effect = _upsert
         storage.delete_system_setting.side_effect = _delete
+        storage.get_all_node_metadata.return_value = {}
+        storage.get_node_metadata.return_value = []
 
         targets = [{"channel_type": "discord", "channel_id": "123"}]
         task = {

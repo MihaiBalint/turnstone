@@ -1322,6 +1322,9 @@ function _populateLauncherNodes() {
   // never be launched.  Restored only if the node still exists (else it falls
   // back to the placeholder, which is correct — the picked node disappeared).
   const previous = _homeCoordComposer.getOptionValue("node_id");
+  const selectedProject = _homeCoordComposer.getOptionValue("project") || "";
+  const projectFilter =
+    selectedProject && selectedProject !== _PROJECT_NEW ? selectedProject : "";
   const choices = [];
   if (clusterState && clusterState.nodes) {
     Object.keys(clusterState.nodes)
@@ -1332,6 +1335,8 @@ function _populateLauncherNodes() {
       .forEach(function (nid) {
         const n = clusterState.nodes[nid];
         if (n && n.reachable === false) return;
+        const nodeProject = (n && n.project_id) || "";
+        if (nodeProject && nodeProject !== projectFilter) return;
         const count = n && n.workstreams ? n.workstreams.length : 0;
         choices.push({ value: nid, text: nid + " (" + count + " ws)" });
       });

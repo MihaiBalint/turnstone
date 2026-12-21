@@ -80,6 +80,13 @@ def _make_app(
     from turnstone.console.server import _load_static, create_app
 
     _load_static()
+    if auth_storage is None:
+        auth_storage = MagicMock()
+    if isinstance(auth_storage, MagicMock):
+        if isinstance(auth_storage.get_all_node_metadata.return_value, MagicMock):
+            auth_storage.get_all_node_metadata.return_value = {}
+        if isinstance(auth_storage.get_node_metadata.return_value, MagicMock):
+            auth_storage.get_node_metadata.return_value = []
     return create_app(
         collector=collector or _make_mock_collector(),
         jwt_secret=_TEST_JWT_SECRET,

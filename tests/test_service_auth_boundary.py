@@ -267,6 +267,7 @@ class TestClusterDashboardGate:
         request = MagicMock()
         request.app.state.collector_scope_error = ""
         request.app.state.collector.get_snapshot.return_value = {"nodes": []}
+        request.app.state.auth_storage.get_all_node_metadata.return_value = {}
         resp = await cluster_snapshot(request)
         assert resp.status_code == 200
 

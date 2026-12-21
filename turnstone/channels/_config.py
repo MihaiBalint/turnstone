@@ -24,3 +24,4 @@ class ChannelConfig:
     auto_approve: bool = False
     auto_approve_tools: list[str] = field(default_factory=list)
     skill: str = ""
+    project_id: str = ""

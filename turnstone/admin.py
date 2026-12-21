@@ -523,6 +523,10 @@ def _cmd_set_node_metadata(args: argparse.Namespace) -> None:
     """Set a metadata key on a node."""
     import json
 
+    if args.key == "project_id":
+        print("Error: cannot overwrite reserved key: project_id", file=sys.stderr)
+        sys.exit(1)
+
     storage = _get_storage(args)
 
     # Check for auto-source conflict
@@ -544,6 +548,10 @@ def _cmd_set_node_metadata(args: argparse.Namespace) -> None:
 
 def _cmd_delete_node_metadata(args: argparse.Namespace) -> None:
     """Delete a metadata key from a node."""
+    if args.key == "project_id":
+        print("Error: cannot delete reserved key: project_id", file=sys.stderr)
+        sys.exit(1)
+
     storage = _get_storage(args)
 
     existing = storage.get_node_metadata(args.node_id)

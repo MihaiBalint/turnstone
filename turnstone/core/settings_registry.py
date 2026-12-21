@@ -477,7 +477,9 @@ def _build_registry() -> dict[str, SettingDef]:
             "Forking or resuming a chat keeps the source chat's project; forking a chat "
             "that has no project is refused just like starting a fresh chat without one. "
             "Automation such as channel and scheduler activity, and the sessions a "
-            "coordinator spawns to do its work, are not affected.",
+            "coordinator spawns to do its work, are not affected. "
+            "When nodes are assigned with TURNSTONE_PROJECT_ID, placement "
+            "also requires the workstream project to match the node.",
         ),
         # -- cluster --------------------------------------------------------
         SettingDef(

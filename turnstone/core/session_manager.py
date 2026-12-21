@@ -22,6 +22,7 @@ from turnstone.core.adapters._ui_cleanup import _broadcast_ws_closed_to_listener
 from turnstone.core.log import get_logger
 from turnstone.core.model_registry import ModelClientConstructionError, UnknownModelAliasError
 from turnstone.core.node_affinity import parse_required_node_id, require_execution_node
+from turnstone.core.node_project import require_node_project
 from turnstone.core.personas import snapshot_from_config
 from turnstone.core.storage._protocol import WorkstreamLeaseHeldError, WorkstreamLeaseLostError
 from turnstone.core.workstream import (
@@ -407,6 +408,12 @@ class SessionManager:
         # a steady state, not a race (#1359).
         self._default_alias_reader = default_alias_reader
         self._node_id = node_id
+        # Compute nodes enforce TURNSTONE_PROJECT_ID. Coordinators run on the
+        # console pseudo-node, and the CLI has no node identity, so those
+        # managers skip the assignment check.
+        self._enforce_project_assignment = (
+            adapter.kind == WorkstreamKind.INTERACTIVE and bool(node_id) and node_id != "console"
+        )
         # Owner leases (#988): this manager instance is one lease holder.
         # Every loaded incarnation holds a lease the keeper renews, and storage
         # refuses any session-owned write that does not present its current
@@ -478,6 +485,12 @@ class SessionManager:
         # can't shift the iterator's index — caught by /review bug-1).
         self._state_subscribers: list[Callable[[str, WorkstreamState], None]] = []
         self._state_subscribers_lock = threading.Lock()
+
+    def _require_project_assignment(self, project_id: object) -> None:
+        """Refuse a create or reopen that does not match this node's project."""
+        if not self._enforce_project_assignment:
+            return
+        require_node_project(project_id, node_id=self._node_id or "")
 
     # ------------------------------------------------------------------
     # Properties
@@ -750,6 +763,7 @@ class SessionManager:
         """
         required_node_id = parse_required_node_id(required_node_id)
         require_execution_node(required_node_id, self._node_id)
+        self._require_project_assignment(project_id)
         requested_ws_id = ws_id
         while True:
             # Caller-chosen ids are contractual and collide loudly. Generated
@@ -1360,6 +1374,7 @@ class SessionManager:
                     return None, False
 
                 require_execution_node(row.get("required_node_id"), self._node_id)
+                self._require_project_assignment(row.get("project_id"))
 
                 # Re-check + capacity admission happen inside the helper. The
                 # per-id open lane prevents another opener for this id, while

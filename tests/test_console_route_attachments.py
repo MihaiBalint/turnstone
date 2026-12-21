@@ -40,11 +40,17 @@ def _make_app(router: Any) -> Any:
 
     _load_static()
     collector = MagicMock(spec=ClusterCollector)
-    return create_app(
+    app = create_app(
         collector=collector,
         jwt_secret=_TEST_JWT_SECRET,
         router=router,
     )
+    storage = MagicMock()
+    storage.get_all_node_metadata.return_value = {}
+    storage.get_node_metadata.return_value = []
+    storage.get_workstream.return_value = None
+    app.state.auth_storage = storage
+    return app
 
 
 def _make_router() -> MagicMock:

@@ -2846,6 +2846,15 @@ async def _interactive_create_validate_request(
         require_execution_node(body["required_node_id"], getattr(request.app.state, "node_id", ""))
     except NodeAffinityError as exc:
         return JSONResponse(exc.as_dict(), status_code=exc.status_code)
+    from turnstone.core.node_project import NodeProjectError, require_node_project
+
+    try:
+        require_node_project(
+            body.get("project_id"),
+            node_id=str(getattr(request.app.state, "node_id", "") or ""),
+        )
+    except NodeProjectError as exc:
+        return JSONResponse(exc.as_dict(), status_code=exc.status_code)
     return None
 
 
@@ -5518,7 +5527,21 @@ async def _lifespan(app: Starlette) -> AsyncGenerator[None]:
                 (k, json.dumps(v), "auto") for k, v in _auto_info.items()
             ]
             _cfg_meta = _load_meta_config("metadata")
-            _meta_entries.extend((k, json.dumps(v), "config") for k, v in _cfg_meta.items())
+            _meta_entries.extend(
+                (k, json.dumps(v), "config") for k, v in _cfg_meta.items() if k != "project_id"
+            )
+            # Project assignment is bootstrap identity from the environment,
+            # not operator metadata. Publish it after config so a [metadata]
+            # project_id entry cannot override TURNSTONE_PROJECT_ID.
+            from turnstone.core.node_project import (
+                PROJECT_METADATA_KEY,
+                assigned_project_id_from_env,
+            )
+
+            _assigned_project = assigned_project_id_from_env()
+            app.state.project_id = _assigned_project
+            if _assigned_project:
+                _meta_entries.append((PROJECT_METADATA_KEY, json.dumps(_assigned_project), "auto"))
             # Project the live model registry into a ``models`` entry so
             # coord-side ``list_nodes`` can surface healthy aliases per
             # node without a fan-out HTTP probe.  Re-collected on each
@@ -5539,6 +5562,9 @@ async def _lifespan(app: Starlette) -> AsyncGenerator[None]:
                 # Clear stale auto/config rows from a prior run before upserting
                 _svc_storage.delete_node_metadata_by_source(_svc_node_id, "auto")
                 _svc_storage.delete_node_metadata_by_source(_svc_node_id, "config")
+                # Drop a leftover user/config project_id so an unset env
+                # cannot leave a previous assignment in place.
+                _svc_storage.delete_node_metadata(_svc_node_id, "project_id")
                 _svc_storage.set_node_metadata_bulk(_svc_node_id, _meta_entries)
                 log.info(
                     "server.node_metadata_stored",

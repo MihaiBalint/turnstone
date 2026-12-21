@@ -31,6 +31,12 @@ A single `turnstone-channel` process can run multiple adapters
 simultaneously (e.g. Discord + Slack) — pass the tokens for each
 platform you want to enable.
 
+Set `--project-id` or `TURNSTONE_CHANNEL_PROJECT_ID` when compute nodes
+are assigned to projects. Channel creates are exempt from
+`server.require_project`, but an assigned node still refuses an unfiled
+workstream. The linked channel user must be a member of that private
+project.
+
 Key components:
 
 - **ChannelAdapter protocol** (`turnstone/channels/_protocol.py`) — generic

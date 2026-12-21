@@ -24,6 +24,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 from turnstone.core.node_affinity import NodeAffinityError, parse_required_node_id
+from turnstone.core.node_project import eligible_node_ids, load_node_project_ids
 from turnstone.core.rendezvous import NoAvailableNodeError, NodeRef, select
 
 if TYPE_CHECKING:
@@ -64,6 +65,7 @@ class ConsoleRouter:
         self._storage = storage
         self._lock = threading.Lock()
         self._nodes: list[NodeRef] = []
+        self._project_ids: dict[str, str] = {}
         self._overrides: dict[str, NodeRef] = {}
         self._refresh_lock = threading.Lock()
         # Monotonic counter bumped on every successful refresh — used by
@@ -156,11 +158,13 @@ class ConsoleRouter:
             ref = nodes_by_id.get(row["node_id"])
             if ref is not None:
                 new_overrides[row["ws_id"]] = ref
+        new_projects = load_node_project_ids(self._storage)
 
         with self._lock:
             changed = new_nodes != self._nodes or new_overrides != self._overrides
             self._nodes = new_nodes
             self._overrides = new_overrides
+            self._project_ids = new_projects
             self._refresh_counter += 1
         self._fresh_generation = generation
         return changed
@@ -169,12 +173,25 @@ class ConsoleRouter:
     # Routing
     # ------------------------------------------------------------------
 
+    def _nodes_for_project_locked(self, project_id: str) -> list[NodeRef]:
+        allowed = eligible_node_ids(
+            project_id,
+            [node.node_id for node in self._nodes],
+            self._project_ids,
+        )
+        return [node for node in self._nodes if node.node_id in allowed]
+
+    def assignment_for(self, node_id: str) -> str:
+        with self._lock:
+            return self._project_ids.get(node_id, "")
+
     def route(
         self,
         ws_id: str,
         *,
         can_read: Callable[[dict[str, Any]], bool] | None = None,
         known_row: dict[str, Any] | None = None,
+        project_id: str | None = None,
     ) -> NodeRef:
         """Route a workstream to its assigned node.
 
@@ -203,30 +220,36 @@ class ConsoleRouter:
                 parse_required_node_id(row.get("required_node_id")) if row and visible else None
             )
             holder = str(row.get("lease_node_id") or "") if row and visible else ""
+            row_project = str(row.get("project_id") or "") if row and visible else ""
         except Exception as exc:
             raise NoAvailableNodeError("Cannot resolve workstream execution requirement") from exc
+        placement_project = row_project if project_id is None else project_id
         if required:
             return self.required_node(required)
         with self._lock:
+            eligible = self._nodes_for_project_locked(placement_project)
+            eligible_ids = {node.node_id for node in eligible}
             if holder:
                 for node in self._nodes:
                     if node.node_id == holder:
                         return node
             ref = self._overrides.get(ws_id) if visible else None
-            if ref is not None:
+            if ref is not None and ref.node_id in eligible_ids:
                 return ref
-            nodes = self._nodes
+            nodes = eligible
         if not nodes:
             raise NoAvailableNodeError("no live nodes")
         return select(ws_id, nodes)
 
-    def rendezvous_node(self, ws_id: str) -> NodeRef:
+    def rendezvous_node(self, ws_id: str, *, project_id: str = "") -> NodeRef:
         """Compute cached HRW placement before admitting a fresh candidate.
 
         This does not resolve durable policy; existing IDs must use route().
+        Placement is limited to nodes whose project assignment accepts
+        *project_id* (empty means unfiled workstreams on unassigned nodes).
         """
         with self._lock:
-            nodes = self._nodes  # snapshot — list is replaced wholesale on refresh
+            nodes = self._nodes_for_project_locked(project_id)
         if not nodes:
             raise NoAvailableNodeError("no live nodes")
         return select(ws_id, nodes)

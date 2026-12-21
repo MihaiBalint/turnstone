@@ -227,8 +227,8 @@ rather than treating them as two creates.
 For safety, the console masks most target-node failures as the opaque `502`
 shape `{"error":"Dispatch to node <node_id> failed"}` instead of reflecting
 arbitrary node text or retry-triggering 401/429 responses. Coded
-`server.require_project` (`400`) and wrong-execution-node (`409`) refusals retain
-their actionable wording. Consult the target node's logs for the underlying create
+`server.require_project` (`400`), wrong-execution-node (`409`), and
+wrong-project-node (`409`) refusals retain their actionable wording. Consult the target node's logs for the underlying create
 correlation when a reachable node returns a masked 502. When the create may have
 reached the node but no reply was read, a create that outlasts the console's
 30-second wait say, the `502` instead has `code: "upstream_no_reply"` and says
@@ -463,7 +463,9 @@ upload completes. Folder uploads are not supported.
 **Workspace** is the node's configured `[tools] workspace_dir` (or `TURNSTONE_WORKSPACE`,
 normally `/workspace` in Docker), falling back to the server's working directory when
 neither is set. **/data** and **/tmp** browse those directories on the same node. These
-locations are shared by workstreams; they are not private per-conversation filesystems.
+locations are shared by workstreams on that node; they are not private
+per-conversation filesystems. When nodes are assigned to projects, that shared
+disk is the project's disk.
 Browsing stays inside the selected root and does not follow symlinks. An unavailable
 location is reported as an error. Listings examine at most 1,000 entries and downloads
 are limited to 64 MiB. Text and Markdown previews show at most the first 2 MiB; files
@@ -494,7 +496,10 @@ kind; each option appears only when the caller holds its permission
 is hidden when only one kind is available. Its options include:
 
 - **Node placement** — "Least loaded" picks the reachable node with the most
-  headroom, or "Specific node" pins the create to a node from the live list.
+  headroom among nodes that accept the selected project: unassigned nodes,
+  plus nodes whose `TURNSTONE_PROJECT_ID` matches. "Specific node" lists
+  those nodes and pins the create there. Assigned nodes are hidden unless
+  their project is selected.
 - **Persona** — optional dropdown listing the enabled personas for the workstream kind. Sets the system-message composition and capability envelope at creation, snapshotted server-side; empty uses the kind's default. Picking one requires no `persona.*` permission.
 - **Skill** — optional dropdown listing enabled skills. For an interactive workstream, applies the skill's auto-approve policy, allowed tools and completion targets at creation and keeps the skill's text as it was then; a coordinator takes only the skill's text, looked up by name on each reopen (#1320). The model comes from the **Model** selector.
 - **Project** — optional project filing. Private projects require owner/member access. A coordinator child inherits its parent's project unless explicitly routed to another attachable project.

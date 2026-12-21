@@ -451,6 +451,8 @@ interface, or anyone who can reach it can search through your instance.
 | `SKIP_PERMISSIONS` | — | Set to any value to auto-approve all tool calls (dev only) |
 | `MCP_CONFIG` | — | Path to an MCP server config file |
 | `TURNSTONE_IMAGE_TAG` | `latest` | ghcr.io image tag — production stack |
+| `TURNSTONE_PROJECT_ID` | empty | Assign this node to one project. Empty leaves the node unassigned. See [Project node isolation](#project-node-isolation) |
+| `TURNSTONE_CHANNEL_PROJECT_ID` | empty | Project attached to channel-created workstreams. Required when every compute node is assigned to a project |
 
 ## Building
 
@@ -471,6 +473,35 @@ docker compose build --no-cache # rebuild from scratch
 | `turnstone-data` | `/data` per node (SQLite fallback, local state) |
 | `workspace` | `/workspace` (unless `WORKSPACE_MOUNT` is set) |
 | `caddy-data` / `caddy-config` | Caddy's local CA, the dashboard certificate, and config |
+
+The stock stacks do **not** isolate project disks. The dev cluster mounts the
+same `turnstone-data` and `workspace` volumes into every node. The production
+stack runs a single `server`. Project isolation needs one node (or pool) per
+project, each with its own volumes.
+
+## Project node isolation
+
+Keep one cluster. Give each project its own compute node(s) and volumes, then
+set `TURNSTONE_PROJECT_ID` on those nodes to the project's id.
+
+1. Create a **private** project and add its members.
+2. Start node(s) with `TURNSTONE_PROJECT_ID=<project_id>`, a unique
+   `TURNSTONE_NODE_ID`, and volumes that no other project mounts.
+3. Turn on `server.require_project`.
+4. If every tenant must be isolated, leave no unassigned nodes.
+
+Admission is fail-closed:
+
+- An unassigned node keeps today's behavior and accepts any workstream.
+- An assigned node accepts only workstreams for that project.
+- Unfiled workstreams cannot land on an assigned node.
+- Create, reopen, schedule, spawn, and channel placement refuse a mismatch
+  with `409` / `wrong_project_node`. There is no fallback onto another
+  project's node.
+
+Workstreams in the same project still share that node's `/data`, `/workspace`,
+and `/tmp`. Restart a node after changing `TURNSTONE_PROJECT_ID`. Drain its
+workstreams first: reopen on a node whose assignment no longer matches fails.
 
 ## Working directory
 

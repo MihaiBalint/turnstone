@@ -60,13 +60,15 @@ class _Hold:
     last_attempt: datetime
 
 
-def _pick_best_node(collector: ClusterCollector) -> str:
+def _pick_best_node(collector: ClusterCollector, allowed_ids: set[str] | None = None) -> str:
     """Select the reachable node with the most available capacity."""
     nodes, _ = collector.get_nodes(sort_by="activity", limit=1000, offset=0)
     best_id = ""
     best_headroom = -1
     for n in nodes:
         if not n.get("reachable", False):
+            continue
+        if allowed_ids is not None and n.get("node_id") not in allowed_ids:
             continue
         headroom = n.get("max_ws", 10) - n.get("ws_total", 0)
         if headroom > best_headroom:
@@ -498,6 +500,24 @@ class TaskScheduler:
         answer both mean nothing was made, while anything after that may
         have made the workstream.
         """
+        from turnstone.core.node_project import (
+            NodeProjectReadError,
+            assignment_for_node,
+            node_accepts_project,
+            normalize_project_id,
+        )
+
+        task_project = normalize_project_id(task.get("project_id", ""))
+        try:
+            assignment = assignment_for_node(self._storage, node_id)
+        except NodeProjectReadError:
+            return _Outcome.NOT_CREATED, "Node project metadata is unavailable"
+        if not node_accepts_project(assignment, task_project):
+            return (
+                _Outcome.NOT_CREATED,
+                f"Node {node_id} does not accept project '{task_project}'",
+            )
+
         server_url = self._get_node_url(node_id)
         if not server_url:
             return _Outcome.NOT_CREATED, f"No URL for node {node_id}"
@@ -564,7 +584,23 @@ class TaskScheduler:
     def _dispatch_to_pool(self, task: dict[str, Any], now: str) -> tuple[_Outcome, str]:
         """Dispatch to the reachable node with the most headroom (the auto
         and pool modes)."""
-        node_id = _pick_best_node(self._collector)
+        from turnstone.core.node_project import (
+            NodeProjectReadError,
+            eligible_node_ids,
+            load_node_project_ids,
+        )
+
+        nodes, _ = self._collector.get_nodes(sort_by="activity", limit=1000, offset=0)
+        try:
+            assignments = load_node_project_ids(self._storage)
+        except NodeProjectReadError:
+            return _Outcome.NOT_CREATED, "Node project metadata is unavailable"
+        allowed = eligible_node_ids(
+            str(task.get("project_id") or ""),
+            [n["node_id"] for n in nodes],
+            assignments,
+        )
+        node_id = _pick_best_node(self._collector, allowed)
         if not node_id:
             return _Outcome.NOT_CREATED, "No reachable nodes"
         return self._dispatch_to_node(task, node_id, now)
@@ -572,8 +608,25 @@ class TaskScheduler:
     def _dispatch_to_all(self, task: dict[str, Any], now: str) -> tuple[_Outcome, str]:
         """Fan out to every reachable node, up to max_fan_out.  One run row
         per attempt names every node that failed."""
+        from turnstone.core.node_project import (
+            NodeProjectReadError,
+            eligible_node_ids,
+            load_node_project_ids,
+        )
+
         nodes, _ = self._collector.get_nodes(sort_by="activity", limit=1000, offset=0)
-        reachable = [n["node_id"] for n in nodes if n.get("reachable", False)]
+        try:
+            assignments = load_node_project_ids(self._storage)
+        except NodeProjectReadError:
+            return _Outcome.NOT_CREATED, "Node project metadata is unavailable"
+        allowed = eligible_node_ids(
+            str(task.get("project_id") or ""),
+            [n["node_id"] for n in nodes],
+            assignments,
+        )
+        reachable = [
+            n["node_id"] for n in nodes if n.get("reachable", False) and n["node_id"] in allowed
+        ]
         if not reachable:
             return _Outcome.NOT_CREATED, "No reachable nodes for fan-out"
         if len(reachable) > self._max_fan_out:

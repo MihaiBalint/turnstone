@@ -202,6 +202,9 @@ services:
       SKIP_PERMISSIONS: ${SKIP_PERMISSIONS:-}
       TURNSTONE_NODE_ID: ${TURNSTONE_NODE_ID:-node-1}
       TURNSTONE_ADVERTISE_URL: ${TURNSTONE_ADVERTISE_URL:-http://server:8080}
+      # Optional project assignment. Empty keeps the node unassigned.
+      # Give each project its own node and volumes; see docs/docker.md.
+      TURNSTONE_PROJECT_ID: ${TURNSTONE_PROJECT_ID:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     networks:
@@ -240,6 +243,7 @@ services:
       TURNSTONE_DISCORD_GUILD: ${TURNSTONE_DISCORD_GUILD:-0}
       TURNSTONE_SLACK_TOKEN: ${TURNSTONE_SLACK_TOKEN:-}
       TURNSTONE_SLACK_APP_TOKEN: ${TURNSTONE_SLACK_APP_TOKEN:-}
+      TURNSTONE_CHANNEL_PROJECT_ID: ${TURNSTONE_CHANNEL_PROJECT_ID:-}
       TURNSTONE_CHANNEL_ADVERTISE_URL: http://channel:8091
     networks:
       - turnstone-net

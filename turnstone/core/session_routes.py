@@ -44,6 +44,7 @@ from starlette.routing import Route
 from turnstone.core.log import get_logger
 from turnstone.core.model_registry import UnknownModelAliasError
 from turnstone.core.node_affinity import NodeAffinityError
+from turnstone.core.node_project import NodeProjectError
 from turnstone.core.session_manager import (
     CloseOutcome,
     SessionCapacityError,
@@ -2590,6 +2591,8 @@ async def _open_or_refusal(
         return await asyncio.to_thread(mgr.open_with_outcome, ws_id, refuse_closed=refuse_closed)
     except NodeAffinityError as exc:
         return JSONResponse(exc.as_dict(), status_code=exc.status_code)
+    except NodeProjectError as exc:
+        return JSONResponse(exc.as_dict(), status_code=exc.status_code)
     except (WorkstreamLeaseHeldError, WorkstreamLeaseLostError) as exc:
         # Open on another node: the 409 names the holder. The console
         # browser re-resolves the route (the router prefers the holder)
@@ -4128,6 +4131,8 @@ def make_create_handler(
         except WorkstreamAlreadyExistsError:
             return JSONResponse({"error": "Workstream already exists"}, status_code=409)
         except NodeAffinityError as exc:
+            return JSONResponse(exc.as_dict(), status_code=exc.status_code)
+        except NodeProjectError as exc:
             return JSONResponse(exc.as_dict(), status_code=exc.status_code)
         except (WorkstreamLeaseHeldError, WorkstreamLeaseLostError) as exc:
             return lease_refusal_response(exc)

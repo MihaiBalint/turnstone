@@ -469,7 +469,7 @@ def _get_server_url(request: Request, node_id: str) -> str | None:
     return None
 
 
-def _pick_best_node(collector: ClusterCollector) -> str:
+def _pick_best_node(collector: ClusterCollector, allowed_ids: set[str] | None = None) -> str:
     """Select the reachable node with the most available capacity."""
     nodes = collector.get_all_nodes()
     best_id = ""
@@ -477,11 +477,56 @@ def _pick_best_node(collector: ClusterCollector) -> str:
     for n in nodes:
         if not n.get("reachable", False):
             continue
+        if allowed_ids is not None and n.get("node_id") not in allowed_ids:
+            continue
         headroom = n.get("max_ws", 10) - n.get("ws_total", 0)
         if headroom > best_headroom:
             best_headroom = headroom
             best_id = n["node_id"]
     return best_id
+
+
+def _console_storage(request: Request) -> Any:
+    return getattr(request.app.state, "auth_storage", None)
+
+
+def _project_metadata_unavailable() -> JSONResponse:
+    return JSONResponse(
+        {"error": "Node project metadata is unavailable"},
+        status_code=503,
+    )
+
+
+def _allowed_node_ids_for_project(storage: Any, project_id: str, live_ids: list[str]) -> set[str]:
+    from turnstone.core.node_project import eligible_node_ids, load_node_project_ids
+
+    return eligible_node_ids(project_id, live_ids, load_node_project_ids(storage))
+
+
+def _node_accepts_workstream_project(storage: Any, node_id: str, project_id: str) -> bool:
+    from turnstone.core.node_project import assignment_for_node, node_accepts_project
+
+    return node_accepts_project(assignment_for_node(storage, node_id), project_id)
+
+
+def _wrong_project_node_response(storage: Any, node_id: str, project_id: str) -> JSONResponse:
+    from turnstone.core.node_project import NodeProjectError, assignment_for_node
+
+    error = NodeProjectError(
+        node_project_id=assignment_for_node(storage, node_id),
+        workstream_project_id=project_id,
+        node_id=node_id,
+    )
+    return JSONResponse(error.as_dict(), status_code=error.status_code)
+
+
+def _stamp_node_project_ids(payload: dict[str, Any], storage: Any) -> dict[str, Any]:
+    from turnstone.core.node_project import attach_project_ids, load_node_project_ids
+
+    nodes = payload.get("nodes")
+    if isinstance(nodes, list):
+        attach_project_ids(nodes, load_node_project_ids(storage))
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -538,6 +583,17 @@ async def cluster_nodes(request: Request) -> JSONResponse:
     nodes, total = collector.get_nodes(
         sort_by=sort_by, limit=limit, offset=offset, node_ids=node_ids
     )
+    storage = getattr(request.app.state, "auth_storage", None)
+    from turnstone.core.node_project import (
+        NodeProjectReadError,
+        attach_project_ids,
+        load_node_project_ids,
+    )
+
+    try:
+        attach_project_ids(nodes, load_node_project_ids(storage))
+    except NodeProjectReadError:
+        return _project_metadata_unavailable()
     return JSONResponse({"nodes": nodes, "total": total})
 
 
@@ -1461,9 +1517,15 @@ async def cluster_snapshot(request: Request) -> JSONResponse:
     tenancy = _ClusterTenancyFilter(WorkstreamProjectVisibility.for_request(request))
 
     def _collect() -> dict[str, Any]:
-        return tenancy.filter_snapshot(collector.get_snapshot())
+        snap = tenancy.filter_snapshot(collector.get_snapshot())
+        return _stamp_node_project_ids(snap, getattr(request.app.state, "auth_storage", None))
 
-    return JSONResponse(await asyncio.to_thread(_collect))
+    from turnstone.core.node_project import NodeProjectReadError
+
+    try:
+        return JSONResponse(await asyncio.to_thread(_collect))
+    except NodeProjectReadError:
+        return _project_metadata_unavailable()
 
 
 async def cluster_events_sse(request: Request) -> Response:
@@ -1489,6 +1551,17 @@ async def cluster_events_sse(request: Request) -> Response:
             # Executor: the snapshot filter resolves project rows from
             # storage — never block the event loop on DB I/O.
             snap = await loop.run_in_executor(None, tenancy.filter_snapshot, snap)
+            from turnstone.core.node_project import NodeProjectReadError
+
+            try:
+                snap = await loop.run_in_executor(
+                    None,
+                    _stamp_node_project_ids,
+                    snap,
+                    getattr(request.app.state, "auth_storage", None),
+                )
+            except NodeProjectReadError:
+                return
             yield {"data": json.dumps(snap)}
 
             while True:
@@ -1842,25 +1915,46 @@ async def create_workstream(request: Request) -> JSONResponse:
         return source_row
     if source_row is not None:
         resume_ws = body["resume_ws"]
+        project_id = str(source_row.get("project_id") or "")
     effective_required = explicit_required or (
         source_row.get("required_node_id") if source_row else None
     )
     if effective_required:
         node_id = effective_required
 
+    storage = _console_storage(request)
+    live_ids = [n["node_id"] for n in collector.get_all_nodes()]
+    from turnstone.core.node_project import NodeProjectReadError
+
+    try:
+        allowed_ids = _allowed_node_ids_for_project(storage, project_id, live_ids)
+    except NodeProjectReadError:
+        return _project_metadata_unavailable()
+
     # Automatic placement is a mode only when no node identity is required.
     if not effective_required and node_id in {"", "auto", "pool"}:
-        node_id = _pick_best_node(collector)
+        node_id = _pick_best_node(collector, allowed_ids)
         if not node_id:
-            return JSONResponse({"error": "No reachable nodes available"}, status_code=503)
+            unavailable = (
+                "No reachable nodes available"
+                if not live_ids
+                else "No reachable node accepts this project's workstreams"
+            )
+            return JSONResponse({"error": unavailable}, status_code=503)
 
     # Validate node exists and get its URL
     detail = collector.get_node_detail(node_id)
     if not detail:
         if effective_required:
-            error = NodeAffinityError(effective_required, unavailable=True)
-            return JSONResponse(error.as_dict(), status_code=error.status_code)
+            affinity = NodeAffinityError(effective_required, unavailable=True)
+            return JSONResponse(affinity.as_dict(), status_code=affinity.status_code)
         return JSONResponse({"error": "Node not found"}, status_code=404)
+    try:
+        accepts = _node_accepts_workstream_project(storage, node_id, project_id)
+    except NodeProjectReadError:
+        return _project_metadata_unavailable()
+    if not accepts:
+        return _wrong_project_node_response(storage, node_id, project_id)
 
     server_url = detail.get("server_url", "")
     if not server_url:
@@ -1955,6 +2049,21 @@ async def create_workstream(request: Request) -> JSONResponse:
 
     from turnstone.core.auth import REQUIRE_PROJECT_CODE, REQUIRE_PROJECT_ERROR
 
+    if node_body and node_body.get("code") == "wrong_project_node" and resp.status_code == 409:
+        from turnstone.core.node_project import WRONG_PROJECT_NODE_CODE
+
+        return JSONResponse(
+            {
+                "error": node_body.get("error")
+                or "This node does not accept the workstream project.",
+                "code": WRONG_PROJECT_NODE_CODE,
+                "node_id": node_id,
+                "project_id": project_id,
+                "node_project_id": node_body.get("node_project_id") or "",
+            },
+            status_code=409,
+        )
+
     if node_body and node_body.get("code") == "wrong_execution_node" and resp.status_code == 409:
         # Use validated canonical fields, keeping the node's arbitrary error
         # text behind the existing dispatch boundary.
@@ -1963,8 +2072,8 @@ async def create_workstream(request: Request) -> JSONResponse:
         except ValueError:
             required = None
         if required:
-            error = NodeAffinityError(required)
-            return JSONResponse(error.as_dict(), status_code=error.status_code)
+            affinity = NodeAffinityError(required)
+            return JSONResponse(affinity.as_dict(), status_code=affinity.status_code)
 
     if (
         resp.status_code == 503
@@ -2194,11 +2303,18 @@ async def route_create(request: Request) -> Response:
             return _record_route(
                 request, "create", 400, t0, JSONResponse({"error": str(exc)}, status_code=400)
             )
+        from turnstone.core.node_project import NodeProjectReadError, effective_create_project_id
+
+        storage = _console_storage(request)
+        try:
+            create_project_id = effective_create_project_id(storage, meta)
+        except NodeProjectReadError:
+            return _record_route(request, "create", 503, t0, _project_metadata_unavailable())
         try:
             ref = (
                 router.required_node(required)
                 if required
-                else await _request_route(request, router, ws_id)
+                else await _request_route(request, router, ws_id, project_id=create_project_id)
             )
         except NodeAffinityError as exc:
             return _record_route(
@@ -2218,6 +2334,18 @@ async def route_create(request: Request) -> Response:
                     {"error": "No available node for routing"},
                     status_code=503,
                 ),
+            )
+        try:
+            accepts = _node_accepts_workstream_project(storage, ref.node_id, create_project_id)
+        except NodeProjectReadError:
+            return _record_route(request, "create", 503, t0, _project_metadata_unavailable())
+        if not accepts:
+            return _record_route(
+                request,
+                "create",
+                409,
+                t0,
+                _wrong_project_node_response(storage, ref.node_id, create_project_id),
             )
         # Multipart callers pre-allocate a fresh destination id. Placement is
         # ordinary rendezvous over that id; ``resume`` is reserved for the JSON
@@ -2316,6 +2444,13 @@ async def route_create(request: Request) -> Response:
         effective_required = explicit_required or (
             source_row.get("required_node_id") if source_row else None
         )
+        from turnstone.core.node_project import NodeProjectReadError, effective_create_project_id
+
+        storage = _console_storage(request)
+        try:
+            create_project_id = effective_create_project_id(storage, body, source_row=source_row)
+        except NodeProjectReadError:
+            return _record_route(request, "create", 503, t0, _project_metadata_unavailable())
 
         fixed_ws_id = bool(requested_ws_id)
         try:
@@ -2327,15 +2462,29 @@ async def route_create(request: Request) -> Response:
                 pin = bool(explicit_required)
                 routing_strategy = "target_node" if explicit_required else "resume"
             elif requested_ws_id:
-                ref = await _request_route(request, router, requested_ws_id)
+                ref = await _request_route(
+                    request, router, requested_ws_id, project_id=create_project_id
+                )
                 routing_strategy = "rendezvous"
             elif resume_ws:
-                ref = await _request_route(request, router, resume_ws)
+                ref = await _request_route(request, router, resume_ws, project_id=create_project_id)
                 routing_strategy = "resume"
             else:
                 ws_id = secrets.token_hex(16)
                 body["ws_id"] = ws_id
-                ref = await _request_route(request, router, ws_id)
+                ref = await _request_route(request, router, ws_id, project_id=create_project_id)
+            try:
+                accepts = _node_accepts_workstream_project(storage, ref.node_id, create_project_id)
+            except NodeProjectReadError:
+                return _record_route(request, "create", 503, t0, _project_metadata_unavailable())
+            if not accepts:
+                return _record_route(
+                    request,
+                    "create",
+                    409,
+                    t0,
+                    _wrong_project_node_response(storage, ref.node_id, create_project_id),
+                )
         except NodeAffinityError as exc:
             return _record_route(
                 request,
@@ -2395,7 +2544,9 @@ async def route_create(request: Request) -> Response:
                     ref = (
                         router.required_node(effective_required)
                         if effective_required
-                        else await _request_route(request, router, ws_id)
+                        else await _request_route(
+                            request, router, ws_id, project_id=create_project_id
+                        )
                     )
                 except NodeAffinityError as exc:
                     return _record_route(
@@ -3258,6 +3409,7 @@ async def _request_route(
     ws_id: str,
     *,
     known_row: dict[str, Any] | None = None,
+    project_id: str | None = None,
 ) -> NodeRef:
     """Resolve durable policy off-loop, with the request's history visibility.
 
@@ -3276,6 +3428,7 @@ async def _request_route(
             row.get("project_id") or "", ws_owner=row.get("user_id") or ""
         ),
         known_row=known_row,
+        project_id=project_id,
     )
 
 
@@ -18153,9 +18306,15 @@ async def admin_set_node_metadata(request: Request) -> JSONResponse:
             )
         if "value" not in e:
             return JSONResponse({"error": f"Missing value for key: {key}"}, status_code=400)
-        if existing.get(key) == "auto":
+        if existing.get(key) == "auto" or key == "project_id":
             return JSONResponse(
-                {"error": f"Cannot overwrite auto-populated key: {key}"},
+                {
+                    "error": (
+                        "Cannot overwrite reserved key: project_id"
+                        if key == "project_id"
+                        else f"Cannot overwrite auto-populated key: {key}"
+                    )
+                },
                 status_code=400,
             )
 
@@ -18183,6 +18342,8 @@ async def admin_set_node_metadata_key(request: Request) -> JSONResponse:
         return JSONResponse({"error": "Empty key"}, status_code=400)
     if len(key) > 128:
         return JSONResponse({"error": "Key too long (max 128)"}, status_code=400)
+    if key == "project_id":
+        return JSONResponse({"error": "Cannot overwrite reserved key: project_id"}, status_code=400)
 
     storage, serr = require_storage_or_503(request)
     if serr:
@@ -18219,6 +18380,8 @@ async def admin_delete_node_metadata_key(request: Request) -> JSONResponse:
     key = request.path_params["key"]
     if not key:
         return JSONResponse({"error": "Empty key"}, status_code=400)
+    if key == "project_id":
+        return JSONResponse({"error": "Cannot delete reserved key: project_id"}, status_code=400)
 
     storage, serr = require_storage_or_503(request)
     if serr:

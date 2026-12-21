@@ -163,6 +163,7 @@ class ChannelRouter:
         auto_approve: bool = False,
         auto_approve_tools: list[str] | None = None,
         skill: str = "",
+        project_id: str = "",
         api_token: str = "",
         console_url: str = "",
         console_token_factory: Callable[[], str] | None = None,
@@ -174,6 +175,7 @@ class ChannelRouter:
         self._auto_approve = auto_approve
         self._auto_approve_tools: list[str] = auto_approve_tools or []
         self._skill = skill
+        self._project_id = project_id
         self._create_locks: OrderedDict[str, asyncio.Lock] = OrderedDict()
         # SDK clients: use console for multi-node, server for single-node.
         self._console: AsyncTurnstoneConsole | None = None
@@ -400,6 +402,7 @@ class ChannelRouter:
                         resume_ws=resume_from,
                         resume_ws_exact=bool(resume_from),
                         skill=self._skill,
+                        project_id=self._project_id,
                         auto_approve=self._auto_approve,
                         auto_approve_tools=_tools_csv,
                         client_type=client_type,
@@ -413,6 +416,7 @@ class ChannelRouter:
                     resume_ws=resume_from,
                     resume_ws_exact=bool(resume_from),
                     skill=self._skill,
+                    project_id=self._project_id,
                     auto_approve=self._auto_approve,
                     auto_approve_tools=_tools_csv,
                     client_type=client_type,

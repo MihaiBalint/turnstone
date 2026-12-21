@@ -125,6 +125,15 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Auto-approve all tool calls",
     )
+    parser.add_argument(
+        "--project-id",
+        default=os.environ.get("TURNSTONE_CHANNEL_PROJECT_ID", ""),
+        help=(
+            "Project id attached to channel-created workstreams "
+            "(default: $TURNSTONE_CHANNEL_PROJECT_ID). Required when every "
+            "compute node is assigned to a project."
+        ),
+    )
 
     # -- Logging -------------------------------------------------------------
     add_log_args(parser)
@@ -259,6 +268,7 @@ def _build_adapters(
             server_url=server_url,
             model=args.model,
             auto_approve=args.auto_approve,
+            project_id=args.project_id,
             bot_token=args.discord_token,
             guild_id=args.discord_guild,
             allowed_channels=allowed_channels,
@@ -280,6 +290,7 @@ def _build_adapters(
         slack_config = SlackConfig(
             model=args.model,
             auto_approve=args.auto_approve,
+            project_id=args.project_id,
             bot_token=args.slack_token,
             app_token=args.slack_app_token,
             allowed_channels=[c.strip() for c in args.slack_channels.split(",") if c.strip()],

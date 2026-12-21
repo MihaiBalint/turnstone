@@ -115,6 +115,9 @@ def _capture_storage() -> tuple[MagicMock, list[dict[str, Any]]]:
 
     storage = MagicMock()
     storage.record_audit_event = MagicMock(side_effect=_record)
+    storage.get_all_node_metadata.return_value = {}
+    storage.get_node_metadata.return_value = []
+    storage.get_workstream.return_value = None
     return storage, captured
 
 
@@ -256,7 +259,8 @@ class TestRouteCreateAudit:
             json={"name": "child"},
             headers=_COORD_HEADERS,
         )
-        assert resp.status_code == 200  # no crash
+        assert resp.status_code == 503
+        assert resp.json()["error"] == "Node project metadata is unavailable"
         client.close()
 
 
