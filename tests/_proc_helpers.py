@@ -21,14 +21,10 @@ def pid_alive(pid: int) -> bool:
         return False
     except PermissionError:
         return True
-    # Linux keeps a zombie visible to kill(pid, 0) until someone reaps it.
-    # Grandchildren are reparented to PID 1, and a container init that does
-    # not reap leaves them as zombies. The process is already dead.
     try:
         with open(f"/proc/{pid}/stat", encoding="utf-8") as fh:
             stat = fh.read()
     except FileNotFoundError:
-        # No /proc (macOS), or the process disappeared between the two checks.
         return not os.path.exists("/proc")
     except OSError:
         return True

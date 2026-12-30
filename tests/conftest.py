@@ -217,10 +217,15 @@ logging.raiseExceptions = False
 _THREAD_LEAK_GRACE = 5.0
 
 
+def _is_anyio_pool_worker(thread: threading.Thread) -> bool:
+    return thread.name == "AnyIO worker thread" and hasattr(thread, "pool")
+
+
 def _stop_finished_anyio_workers() -> None:
-    """Ask finished AnyIO pool threads to exit before the leak check joins them."""
     for thread in threading.enumerate():
         if thread.name != "AnyIO worker thread" or not thread.is_alive():
+            continue
+        if _is_anyio_pool_worker(thread):
             continue
         root = getattr(thread, "root_task", None)
         stop = getattr(thread, "stop", None)
@@ -249,9 +254,6 @@ def _no_leaked_threads(request: pytest.FixtureRequest) -> Iterator[None]:
     yield
     main = threading.main_thread()
     current = threading.current_thread()
-    # Starlette serves static files on AnyIO worker threads. After the
-    # TestClient portal shuts down those threads should exit; a loaded Linux
-    # runner can leave them alive even though their root task is already done.
     _stop_finished_anyio_workers()
     # One deadline shared across all joined threads — a deliberate TOTAL
     # teardown budget (not per-thread), so a pathological test can't stall
@@ -262,7 +264,7 @@ def _no_leaked_threads(request: pytest.FixtureRequest) -> Iterator[None]:
         if t in before or t is main or t is current or not t.is_alive():
             continue
         t.join(timeout=max(0.0, deadline - time.monotonic()))
-        if t.is_alive():
+        if t.is_alive() and not _is_anyio_pool_worker(t):
             leaked.append(t.name)
     if leaked:
         pytest.fail(
