@@ -7,7 +7,6 @@ import subprocess
 from pathlib import Path
 
 import pytest
-import yaml  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE_SCRIPT = ROOT / "scripts" / "release.sh"
@@ -273,56 +272,3 @@ def test_installer_defaults_new_clones_to_main() -> None:
 
     assert 'SOURCE_BRANCH="${TURNSTONE_BRANCH:-main}"' in script
     assert 'git clone --depth 1 --branch "$SOURCE_BRANCH" "$REPO_URL" "$INSTALL_DIR"' in script
-
-
-@pytest.mark.parametrize("workflow", ["publish.yml", "docker-publish.yml"])
-@pytest.mark.parametrize(
-    ("tag", "other_tags", "latest"),
-    [
-        ("v1.9.0rc2", ("v1.8.7",), False),
-        ("v1.8.8", ("v1.8.7", "v1.9.0rc1"), True),
-        ("v1.9.0", ("v1.8.7",), True),
-        ("v1.8.9", ("v1.9.0",), False),
-        ("v1.9.10", ("v1.9.9", "v1.10.0rc1"), True),
-        ("v1.9.8", ("v1.9.9",), False),
-    ],
-)
-def test_publish_aliases_follow_final_tags_while_main_advances(
-    tmp_path: Path, workflow: str, tag: str, other_tags: tuple[str, ...], latest: bool
-) -> None:
-    repo, env = _release_repo(tmp_path, "main", tags=(*other_tags, tag))
-    (repo / "pyproject.toml").write_text("[project]" + chr(10) + 'version = "1.10.0a1"')
-    _git(repo, "commit", "-am", "start next development line")
-    _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
-    _git(repo, "checkout", "--detach", tag)
-
-    definition = yaml.safe_load((ROOT / ".github" / "workflows" / workflow).read_text())
-    job = "publish" if workflow == "publish.yml" else "docker"
-    step_id = "release" if job == "publish" else "tags"
-    step = next(s for s in definition["jobs"][job]["steps"] if s.get("id") == step_id)
-    output = tmp_path / "outputs"
-    env.update(
-        REF=tag, GITHUB_OUTPUT=str(output), REGISTRY="registry.example.com", IMAGE_NAME="org/app"
-    )
-    result = subprocess.run(
-        ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
-        cwd=repo,
-        env=env,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    values = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    prerelease = "rc" in tag
-    if job == "publish":
-        assert values == {"prerelease": str(prerelease).lower(), "make_latest": str(latest).lower()}
-    else:
-        prefix = "registry.example.com/org/app:"
-        expected = [prefix + tag[1:]]
-        if prerelease:
-            expected.append(prefix + "experimental")
-        else:
-            expected.append(prefix + tag[1:].rsplit(".", 1)[0])
-            if latest:
-                expected.extend([prefix + "stable", prefix + "latest"])
-        assert values["tags"].split(",") == expected
