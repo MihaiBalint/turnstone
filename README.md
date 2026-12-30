@@ -1,6 +1,6 @@
 # Turnstone
 
-[![CI](https://github.com/turnstonelabs/turnstone/actions/workflows/ci.yml/badge.svg)](https://github.com/turnstonelabs/turnstone/actions/workflows/ci.yml)
+[![CI](https://git.formalbyte.eu/Formalbyte/turnstone/actions/workflows/ci.yml/badge.svg)](https://git.formalbyte.eu/Formalbyte/turnstone/actions)
 [![PyPI](https://img.shields.io/pypi/v/turnstone)](https://pypi.org/project/turnstone/)
 [![Python](https://img.shields.io/pypi/pyversions/turnstone)](https://pypi.org/project/turnstone/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
