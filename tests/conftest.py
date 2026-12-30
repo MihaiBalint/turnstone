@@ -304,6 +304,36 @@ def _every_lease_handle_has_a_slot(
         )
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _sqlite_synchronous_off_in_tests() -> Iterator[None]:
+    """Skip SQLite fsync for the test process.
+
+    Production keeps the default durability setting. The suite creates and
+    discards thousands of databases, and ``fsync`` dominates that I/O.
+    ``PRAGMA synchronous=OFF`` is connection-local and is applied to every
+    SQLAlchemy SQLite connection opened while tests run.
+    """
+    import sqlite3
+
+    from sqlalchemy import event
+    from sqlalchemy.engine import Engine
+
+    def _disable_fsync(dbapi_conn: Any, _connection_record: Any) -> None:
+        if not isinstance(dbapi_conn, sqlite3.Connection):
+            return
+        cursor = dbapi_conn.cursor()
+        try:
+            cursor.execute("PRAGMA synchronous=OFF")
+        finally:
+            cursor.close()
+
+    event.listen(Engine, "connect", _disable_fsync)
+    try:
+        yield
+    finally:
+        event.remove(Engine, "connect", _disable_fsync)
+
+
 @pytest.fixture(autouse=True)
 def _default_sqlite_outside_the_repo(
     monkeypatch: pytest.MonkeyPatch,

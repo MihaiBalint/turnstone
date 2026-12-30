@@ -83,6 +83,18 @@ def test_storage_fixtures_start_empty_and_index_new_rows(request, fixture_name, 
                 assert len(rows) == 1
 
 
+@pytest.mark.parametrize("fixture_name", ["tmp_db", "storage_backend"])
+def test_sqlite_fixtures_disable_fsync(request, fixture_name):
+    if request.config.getoption("--storage-backend") != "sqlite":
+        pytest.skip("fsync is a SQLite durability setting")
+    request.getfixturevalue(fixture_name)
+    storage = get_storage()
+    assert isinstance(storage, SQLiteBackend)
+    with storage._engine.connect() as connection:
+        # 0 is OFF, 1 is NORMAL, 2 is FULL.
+        assert connection.exec_driver_sql("PRAGMA synchronous").scalar() == 0
+
+
 @pytest.mark.parametrize(
     "first,second", [("tmp_db", "storage_backend"), ("storage_backend", "tmp_db")]
 )
