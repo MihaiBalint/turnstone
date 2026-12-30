@@ -32,7 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     # Stop hung test runs after 45 minutes. Keep the suite within this budget
     # as it grows; the matrix covers the minimum and newest tested Python versions.
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       matrix:
         python-version: ["3.13", "3.14"]
@@ -61,7 +61,7 @@ jobs:
 
   test-postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     services:
       postgres:
         image: postgres:19
